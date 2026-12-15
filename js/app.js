@@ -205,13 +205,37 @@ function getViewerNavigationOrder(visibleModules){
  return ordered;
 }
 
+function viewerSearchText(value){
+ return String(value??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+}
+function viewerInterfaceMatches(module,iface,query){
+ if(!query)return true;
+ const q=viewerSearchText(query);
+ // Buscar por módulo o por los datos propios de la interfaz.
+ if(viewerSearchText(module.name).includes(q))return true;
+ const parts=[iface.name,iface.description,...(iface.pins||[]).flatMap(pin=>[pin.label,pin.description])];
+ const endpointIds=new Set((iface.pins||[]).flatMap(pin=>pin.endpointIds||[]));
+ const endpoints=(module.endpoints||[]).filter(endpoint=>endpointIds.has(endpoint.id));
+ endpoints.forEach(endpoint=>{
+  parts.push(endpoint.name,endpoint.method,endpoint.path,endpoint.description,endpoint.authentication,endpoint.milestone);
+  (endpoint.dataServiceIds||[]).forEach(id=>{
+   const service=(module.dataServices||[]).find(item=>item.id===id);
+   if(service)parts.push(service.name,service.operation,service.description);
+  });
+ });
+ return parts.some(value=>viewerSearchText(value).includes(q));
+}
 function renderViewer(){
- const q=$("viewerSearch").value.toLowerCase(),filter=$("viewerModuleFilter").value,host=$("viewerContent");
- let modules=data.modules.filter(m=>(!filter||m.id===filter)&&JSON.stringify(m).toLowerCase().includes(q));
- // Si el filtro deja fuera un destino/origen conectado, incluir también esa interfaz para no romper relaciones entre módulos.
- if(filter||q){const included=new Set(modules.flatMap(m=>m.interfaces.map(i=>i.id)));let changed=true;while(changed){changed=false;data.modules.forEach(m=>m.interfaces.forEach(i=>{const links=i.nextInterfaceIds||[];if(included.has(i.id)){links.forEach(id=>{if(!included.has(id)){included.add(id);changed=true}})}else if(links.some(id=>included.has(id))){included.add(i.id);changed=true}}))}const ownerIds=new Set(data.modules.filter(m=>m.interfaces.some(i=>included.has(i.id))).map(m=>m.id));modules=data.modules.filter(m=>ownerIds.has(m.id));}
- const interfaces=getViewerNavigationOrder(modules);
- const allEndpoints=modules.flatMap(m=>m.endpoints||[]),allDS=modules.flatMap(m=>m.dataServices||[]);
+ const q=$("viewerSearch").value.trim(),filter=$("viewerModuleFilter").value,host=$("viewerContent");
+ // Los filtros definen exactamente qué interfaces se muestran. No expandir recursivamente
+ // a todos sus vecinos: eso anulaba la búsqueda cuando el grafo estaba conectado.
+ const modules=data.modules.map(module=>({
+  ...module,
+  interfaces:(module.interfaces||[]).filter(iface=>(!filter||module.id===filter)&&viewerInterfaceMatches(module,iface,q))
+ })).filter(module=>module.interfaces.length);
+ const visibleInterfaceIds=new Set(modules.flatMap(module=>module.interfaces.map(iface=>iface.id)));
+ // Orden global basado en todas las relaciones; después se proyecta únicamente la selección visible.
+ const interfaces=getViewerNavigationOrder(data.modules).filter(record=>visibleInterfaceIds.has(record.interface.id));
  const flow=interfaces.length?`<section class="flow-section viewer-global-flow"><div class="flow-heading">FLUJO DE NAVEGACIÓN <span>Las capturas y sus pines contienen toda la documentación.</span></div><div class="flow-canvas" data-layout="${flowLayoutMode}" data-flow-ids="${interfaces.map(x=>x.interface.id).join(',')}"><div class="flow-stage"><svg class="flow-connectors" aria-hidden="true"></svg><div class="flow-nodes">${interfaces.map(({module:m,interface:i},idx)=>{
   const pinMarkup=(i.pins||[]).map((pin,n)=>{const related=(pin.endpointIds||[]).map(id=>(m.endpoints||[]).find(e=>e.id===id)).filter(Boolean);const ds=related.flatMap(e=>(e.dataServiceIds||[]).map(id=>(m.dataServices||[]).find(x=>x.id===id)).filter(Boolean));
    const endpointMarkup=related.map(e=>`<div class="pin-hover-endpoint"><div class="pin-hover-endpoint-head"><span class="method ${esc(e.method)}">${esc(e.method)}</span><b>${esc(e.path)}</b></div><small>${esc(e.name||"Endpoint")} · Auth: ${esc(e.authentication||"No")} · Hito: ${esc(e.milestone||"—")}</small>${e.description?`<pre class="pin-hover-code">${esc(e.description)}</pre>`:""}<div class="pin-hover-ds">${(e.dataServiceIds||[]).map(id=>(m.dataServices||[]).find(x=>x.id===id)).filter(Boolean).map(d=>`<span class="pin-hover-ds-chip"><b>◈ ${esc(d.name)}</b>${d.operation?`<small>${esc(d.operation)}</small>`:""}${d.description?`<small>${esc(d.description)}</small>`:""}</span>`).join("")||'<small>Sin Data Services</small>'}</div></div>`).join("");
