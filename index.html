@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Visual API Docs: documentación visual de interfaces, endpoints y Data Services.">
+  <title>Visual API Docs</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="Visual API Docs inicio"><span class="brand-mark">V</span><span>Visual API <b>Docs</b></span></a>
+    <div class="project-title"><span class="muted">Proyecto</span><strong id="projectName">Mi proyecto API</strong></div>
+    <div class="top-actions">
+      <button class="btn btn-ghost" id="importBtn">Importar JSON</button>
+      <button class="btn btn-ghost" id="exportBtn">Exportar JSON</button>
+      <button class="btn btn-primary" id="viewModeBtn">Abrir visor</button>
+      <input type="file" id="importFile" accept=".json,application/json" hidden>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <div><span class="eyebrow">ESPACIO DE TRABAJO</span><h2>Explorador</h2></div>
+        <button class="icon-btn" id="projectSettingsBtn" title="Configurar proyecto">⚙</button>
+      </div>
+      <button class="btn btn-primary btn-wide" id="addModuleBtn">＋ Nuevo módulo</button>
+      <div class="tree-section">
+        <div class="section-label">MÓDULOS</div>
+        <div id="moduleTree" class="module-tree"></div>
+      </div>
+      <div class="sidebar-bottom">
+        <div class="save-state"><span class="save-dot"></span><span id="saveStatus">Guardado local</span></div>
+        <div class="small muted">Los cambios se guardan en este navegador.</div>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <section id="editorView" class="editor-view">
+        <div class="workspace-heading">
+          <div><div class="eyebrow" id="crumb">PROYECTO</div><h1 id="screenTitle">Selecciona una interfaz</h1><p id="screenSubtitle">Administra las pantallas y documenta sus conexiones con la API.</p></div>
+          <div class="heading-actions" id="interfaceActions" hidden>
+            <button class="btn btn-ghost" id="editInterfaceBtn">Editar interfaz</button>
+            <button class="btn btn-danger-ghost" id="deleteInterfaceBtn">Eliminar</button>
+          </div>
+        </div>
+
+        <div id="welcomePanel" class="welcome-panel">
+          <div class="welcome-icon">⌘</div>
+          <h2>Documentación visual de tu API</h2>
+          <p>Crea un módulo, agrega una interfaz y carga una captura. Después coloca pines sobre los elementos de la pantalla y relaciónalos con sus endpoints.</p>
+          <button class="btn btn-primary" id="createFirstModuleBtn">Crear primer módulo</button>
+        </div>
+
+        <div id="interfaceEditor" class="interface-editor" hidden>
+          <div class="canvas-toolbar">
+            <div class="canvas-meta"><strong id="canvasInterfaceName">Interfaz</strong><span id="pinCount" class="count-pill">0 pines</span></div>
+            <div class="toolbar-actions">
+              <button class="btn btn-ghost btn-sm" id="uploadImageBtn">＋ Cargar captura</button>
+              <button class="btn btn-ghost btn-sm" id="addPinBtn">＋ Agregar pin</button>
+              <input type="file" id="imageFile" accept="image/png,image/jpeg,image/webp" hidden>
+            </div>
+          </div>
+          <div class="canvas-layout">
+            <div class="canvas-stage-wrap">
+              <div id="canvasStage" class="canvas-stage">
+                <div id="canvasEmpty" class="canvas-empty"><div class="empty-image-icon">▧</div><strong>Esta interfaz aún no tiene una captura</strong><span>Sube una imagen PNG, JPG o WebP para comenzar.</span><button class="btn btn-primary" id="emptyUploadBtn">Cargar imagen</button></div>
+                <img id="interfaceImage" alt="Captura de la interfaz" hidden>
+                <div id="pinLayer" class="pin-layer"></div>
+              </div>
+              <div class="canvas-help">Selecciona un pin para editarlo. Arrástralo para cambiar su posición. Usa “Agregar pin” para crear uno.</div>
+            </div>
+            <aside class="inspector">
+              <div class="inspector-head"><div><span class="eyebrow">PROPIEDADES</span><h3 id="inspectorTitle">Inspector</h3></div></div>
+              <div id="inspectorContent" class="inspector-content"><div class="inspector-empty">Selecciona un pin en la captura para consultar o editar sus propiedades.</div></div>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <section id="catalogView" class="catalog-view" hidden>
+        <div class="workspace-heading">
+          <div><div class="eyebrow" id="catalogCrumb">MÓDULO</div><h1 id="catalogTitle">Catálogo API</h1><p>Define endpoints y Data Services, y documenta sus relaciones.</p></div>
+          <div class="heading-actions"><button class="btn btn-ghost" id="importCsvBtn">⇧ Importar CSV</button><input type="file" id="csvFile" accept=".csv,text/csv" hidden><button class="btn btn-primary" id="addEndpointBtn">＋ Endpoint</button><button class="btn btn-ghost" id="addDsBtn">＋ Data Service</button></div>
+        </div>
+        <div class="catalog-tabs">
+          <button class="tab active" data-tab="endpoints">Endpoints <span id="endpointCount">0</span></button>
+          <button class="tab" data-tab="dataservices">Data Services <span id="dsCount">0</span></button>
+        </div>
+        <div class="catalog-tools"><input id="catalogSearch" class="search-input" placeholder="Buscar por método, ruta, nombre o descripción…"><span class="muted small" id="catalogHint">Selecciona un elemento para editarlo.</span></div>
+        <div id="endpointList" class="catalog-list"></div>
+        <div id="dsList" class="catalog-list" hidden></div>
+      </section>
+
+      <section id="viewerView" class="viewer-view" hidden>
+        <div class="viewer-top"><div><span class="eyebrow">MODO DE CONSULTA</span><h1 id="viewerProjectName">Documentación del proyecto</h1><p>Vista de solo lectura. Los cambios se realizan desde el editor.</p></div><button class="btn btn-ghost" id="backToEditorBtn">← Volver al editor</button></div>
+        <div class="viewer-controls"><input id="viewerSearch" class="search-input" placeholder="Buscar módulo, interfaz, endpoint o Data Service…"><select id="viewerModuleFilter"><option value="">Todos los módulos</option></select><label class="flow-layout-control"><span>Formato del flujo</span><select id="flowLayoutMode"><option value="auto">Automático</option><option value="mobile">Móvil · 390 px</option><option value="desktop">Escritorio · 1050 px</option></select></label></div>
+        <div id="viewerContent" class="viewer-content"></div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="entityDialog" class="modal">
+    <form method="dialog" id="entityForm">
+      <div class="modal-head"><div><span class="eyebrow" id="dialogEyebrow">CONFIGURACIÓN</span><h2 id="dialogTitle">Nuevo elemento</h2></div><button class="icon-btn" value="cancel" aria-label="Cerrar">×</button></div>
+      <div id="dialogFields" class="modal-fields"></div>
+      <div class="modal-actions"><button class="btn btn-ghost" value="cancel">Cancelar</button><button class="btn btn-primary" id="dialogSaveBtn" value="default">Guardar</button></div>
+    </form>
+  </dialog>
+  <dialog id="viewerDetailDialog" class="viewer-detail-modal"><div class="viewer-detail-shell"><div class="modal-head"><div><span class="eyebrow">DETALLE DEL ELEMENTO</span><h2 id="viewerDetailTitle">Elemento</h2></div><button class="icon-btn" id="closeViewerDetail" aria-label="Cerrar">×</button></div><div id="viewerDetailBody" class="viewer-detail-body"></div></div></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="js/app.js"></script>
+</body>
+</html>
