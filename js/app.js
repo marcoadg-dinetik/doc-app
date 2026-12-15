@@ -12,7 +12,7 @@ function loadData(){try{const raw=localStorage.getItem(STORAGE_KEY);return raw?n
 function normalize(d){
  if(!d || !d.project || !Array.isArray(d.modules)) throw new Error("JSON no válido");
  d.schemaVersion=1; d.modules.forEach(m=>{m.id ||= uid();m.name ||= "Módulo";m.interfaces ||= [];m.endpoints ||= [];m.dataServices ||= [];
- m.interfaces.forEach(i=>{i.id ||= uid();i.name ||= "Interfaz";i.pins ||= [];i.nextInterfaceIds ||= [];i.pins.forEach(p=>{p.id ||= uid();p.endpointIds ||= [];p.x=Number(p.x)||50;p.y=Number(p.y)||50;p.color ||= "blue";p.label ||= "Nuevo pin";p.labelType ||= "custom"})});
+ m.interfaces.forEach((i,index)=>{i.id ||= uid();i.name ||= "Interfaz";i.displayOrder=Number.isFinite(Number(i.displayOrder))?Number(i.displayOrder):index;i.pins ||= [];i.nextInterfaceIds ||= [];i.pins.forEach(p=>{p.id ||= uid();p.endpointIds ||= [];p.x=Number(p.x)||50;p.y=Number(p.y)||50;p.color ||= "blue";p.label ||= "Nuevo pin";p.labelType ||= "custom"})});
  m.endpoints.forEach(e=>{e.id ||= uid();e.dataServiceIds ||= [];e.method ||= "GET";e.path ||= "/";e.authentication ??= (e.auth || (e.requiresAuth ? "JWT" : "No"));if(typeof e.authentication === "boolean")e.authentication=e.authentication?"JWT":"No";e.milestone ||= e.hito || "";});
  m.dataServices.forEach(s=>{s.id ||= uid();s.name ||= "Data Service"});
  });const validInterfaceIds=new Set(d.modules.flatMap(m=>m.interfaces.map(i=>i.id)));d.modules.forEach(m=>m.interfaces.forEach(i=>{i.nextInterfaceIds=[...new Set((i.nextInterfaceIds||[]).filter(id=>validInterfaceIds.has(id)&&id!==i.id))]}));return d;
@@ -27,12 +27,14 @@ function init(){
  bind();
  if(data.modules.length){selectedModuleId=data.modules[0].id;if(data.modules[0].interfaces.length)selectedInterfaceId=data.modules[0].interfaces[0].id}
  renderAll();
+ showViewer();
 }
 function bind(){
  $("addModuleBtn").onclick=()=>moduleDialog();
  $("createFirstModuleBtn").onclick=()=>moduleDialog();
  $("projectSettingsBtn").onclick=()=>projectDialog();
  $("importBtn").onclick=()=>$("importFile").click();
+ $("viewerImportBtn").onclick=()=>$ ("importFile").click();
  $("importFile").onchange=importJSON;
  $("exportBtn").onclick=exportJSON;
  $("viewModeBtn").onclick=()=>showViewer();
@@ -70,10 +72,14 @@ function renderTree(){
   const [add,more]=row.querySelectorAll("button");add.onclick=()=>interfaceDialog(m);more.onclick=()=>moduleMenu(m);
   wrap.append(row);
   const children=document.createElement("div");children.className="child-list";
-  m.interfaces.forEach(i=>{const c=document.createElement("div");c.className="tree-child"+(i.id===selectedInterfaceId?" active":"");c.innerHTML=`<span>▧</span><span class="child-name">${esc(i.name)}</span><button class="mini-btn" title="Opciones">⋯</button>`;c.querySelector(".child-name").onclick=()=>selectInterface(m.id,i.id);c.querySelector("button").onclick=()=>interfaceMenu(m,i);children.append(c)});
+  m.interfaces.forEach((i,index)=>{const c=document.createElement("div");c.className="tree-child"+(i.id===selectedInterfaceId?" active":"");c.innerHTML=`<span>▧</span><span class="child-name">${esc(i.name)}</span><span class="interface-order-actions"><button class="mini-btn" data-move="up" title="Mover arriba" ${index===0?"disabled":""}>↑</button><button class="mini-btn" data-move="down" title="Mover abajo" ${index===m.interfaces.length-1?"disabled":""}>↓</button></span><button class="mini-btn" title="Opciones">⋯</button>`;c.querySelector(".child-name").onclick=()=>selectInterface(m.id,i.id);c.querySelector("[title=Opciones]").onclick=()=>interfaceMenu(m,i);c.querySelectorAll("[data-move]").forEach(btn=>btn.onclick=()=>moveInterface(m,i,btn.dataset.move));children.append(c)});
   const api=document.createElement("div");api.className="tree-child"+(!selectedInterfaceId&&m.id===selectedModuleId?"":"");api.innerHTML="<span>⌘</span><span class='child-name'>Catálogo API</span>";api.onclick=()=>showCatalog(m.id);children.append(api);
   wrap.append(children);host.append(wrap);
  });
+}
+function moveInterface(module, iface, direction){
+ const list=module.interfaces;const index=list.findIndex(x=>x.id===iface.id);const target=index+(direction==="up"?-1:1);if(index<0||target<0||target>=list.length)return;
+ [list[index],list[target]]=[list[target],list[index]];list.forEach((item,position)=>item.displayOrder=position);save();renderTree();renderViewer();toast("Orden de interfaces actualizado");
 }
 function selectModule(id){selectedModuleId=id;selectedInterfaceId=null;selectedPinId=null;renderAll();$("screenTitle").textContent=currentModule().name;$("screenSubtitle").textContent="Selecciona una interfaz o abre el catálogo API del módulo."}
 function selectInterface(mid,iid){selectedModuleId=mid;selectedInterfaceId=iid;selectedPinId=null;showEditor();renderAll()}
@@ -158,15 +164,15 @@ function endpointDialog(m=currentModule(),e=null){if(!m)return;const ds=m.dataSe
 function dsDialog(m=currentModule(),s=null){if(!m)return;openDialog(s?"Editar Data Service":"Nuevo Data Service","DATA SERVICES",field("name","Nombre del Data Service",s?.name||"")+field("operation","Operación / tipo",s?.operation||"","text","Ej. SELECT, INSERT, updateUser")+area("description","Descripción",s?.description||""),()=>{const obj={id:s?.id||uid(),name:formVal("name")||"Data Service",operation:formVal("operation"),description:formVal("description")};if(s)Object.assign(s,obj);else m.dataServices.push(obj);save();closeDialog();renderCatalog();toast(s?"Data Service actualizado":"Data Service creado")})}
 function deleteCatalogItem(type,id){if(!confirm("¿Eliminar este elemento? Se quitarán también sus relaciones."))return;const m=currentModule();if(type==="endpoints"){m.endpoints=m.endpoints.filter(x=>x.id!==id);m.interfaces.forEach(i=>i.pins.forEach(p=>p.endpointIds=p.endpointIds.filter(x=>x!==id)))}else{m.dataServices=m.dataServices.filter(x=>x.id!==id);m.endpoints.forEach(e=>e.dataServiceIds=e.dataServiceIds.filter(x=>x!==id))}save();renderCatalog();toast("Elemento eliminado")}
 function exportJSON(){const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=(data.project.name||"visual-api-docs").toLowerCase().replace(/[^a-z0-9]+/g,"-")+".json";a.click();URL.revokeObjectURL(url);toast("JSON exportado")}
-function importJSON(e){const file=e.target.files?.[0];if(!file)return;const reader=new FileReader();reader.onload=()=>{try{const incoming=normalize(JSON.parse(reader.result));if(!confirm("La importación reemplazará el proyecto actual en este navegador. ¿Continuar?"))return;data=incoming;selectedModuleId=data.modules[0]?.id||null;selectedInterfaceId=data.modules[0]?.interfaces[0]?.id||null;selectedPinId=null;save();renderAll();toast("Proyecto importado correctamente")}catch(err){alert("No se pudo importar el archivo. Verifica que sea un JSON exportado desde Visual API Docs.");}finally{e.target.value=""}};reader.readAsText(file)}
-function showEditor(){viewer=false;$("viewerView").hidden=true;$("catalogView").hidden=true;$("editorView").hidden=false;renderAll()}
-function showViewer(){viewer=true;$("editorView").hidden=true;$("catalogView").hidden=true;$("viewerView").hidden=false;$("viewerProjectName").textContent=data.project.name;$("viewerModuleFilter").innerHTML='<option value="">Todos los módulos</option>'+data.modules.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join("");renderViewer()}
+function importJSON(e){const file=e.target.files?.[0];if(!file)return;const reader=new FileReader();reader.onload=()=>{try{const incoming=normalize(JSON.parse(reader.result));if(!confirm("La importación reemplazará el proyecto actual en este navegador. ¿Continuar?"))return;data=incoming;selectedModuleId=data.modules[0]?.id||null;selectedInterfaceId=data.modules[0]?.interfaces[0]?.id||null;selectedPinId=null;save();$("viewerSearch").value="";if(viewer){showViewer()}else{renderAll()}toast("Proyecto importado correctamente")}catch(err){alert("No se pudo importar el archivo. Verifica que sea un JSON exportado desde Visual API Docs.");}finally{e.target.value=""}};reader.readAsText(file)}
+function showEditor(){viewer=false;document.body.classList.remove("viewer-mode");$("viewerView").hidden=true;$("catalogView").hidden=true;$("editorView").hidden=false;renderAll()}
+function showViewer(){viewer=true;document.body.classList.add("viewer-mode");$("editorView").hidden=true;$("catalogView").hidden=true;$("viewerView").hidden=false;$("viewerProjectName").textContent=data.project.name;$("viewerModuleFilter").innerHTML='<option value="">Todos los módulos</option>'+data.modules.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join("");renderViewer()}
 function renderViewer(){
  const q=$("viewerSearch").value.toLowerCase(),filter=$("viewerModuleFilter").value,host=$("viewerContent");
  let modules=data.modules.filter(m=>(!filter||m.id===filter)&&JSON.stringify(m).toLowerCase().includes(q));
  // Si el filtro deja fuera un destino/origen conectado, incluir también esa interfaz para no romper relaciones entre módulos.
  if(filter||q){const included=new Set(modules.flatMap(m=>m.interfaces.map(i=>i.id)));let changed=true;while(changed){changed=false;data.modules.forEach(m=>m.interfaces.forEach(i=>{const links=i.nextInterfaceIds||[];if(included.has(i.id)){links.forEach(id=>{if(!included.has(id)){included.add(id);changed=true}})}else if(links.some(id=>included.has(id))){included.add(i.id);changed=true}}))}const ownerIds=new Set(data.modules.filter(m=>m.interfaces.some(i=>included.has(i.id))).map(m=>m.id));modules=data.modules.filter(m=>ownerIds.has(m.id));}
- const interfaces=modules.flatMap(m=>(m.interfaces||[]).map(i=>({module:m,interface:i})));
+ const interfaces=modules.flatMap(m=>(m.interfaces||[]).map((i,index)=>({module:m,interface:i,_index:index})).sort((a,b)=>(Number(a.interface.displayOrder??a._index)-Number(b.interface.displayOrder??b._index))).map(item=>({module:item.module,interface:item.interface})));
  const allEndpoints=modules.flatMap(m=>m.endpoints||[]),allDS=modules.flatMap(m=>m.dataServices||[]);
  const flow=interfaces.length?`<section class="flow-section viewer-global-flow"><div class="flow-heading">FLUJO DE NAVEGACIÓN <span>Las capturas y sus pines contienen toda la documentación.</span></div><div class="flow-canvas" data-layout="${flowLayoutMode}" data-flow-ids="${interfaces.map(x=>x.interface.id).join(',')}"><div class="flow-stage"><svg class="flow-connectors" aria-hidden="true"></svg><div class="flow-nodes">${interfaces.map(({module:m,interface:i},idx)=>{
   const pinMarkup=(i.pins||[]).map((pin,n)=>{const related=(pin.endpointIds||[]).map(id=>(m.endpoints||[]).find(e=>e.id===id)).filter(Boolean);const ds=related.flatMap(e=>(e.dataServiceIds||[]).map(id=>(m.dataServices||[]).find(x=>x.id===id)).filter(Boolean));
@@ -175,7 +181,7 @@ function renderViewer(){
   }).join("");
   return `<article class="flow-node" data-flow-node="${i.id}" data-module-id="${m.id}"><header class="flow-node-caption"><span class="flow-node-index">${idx+1}</span><div><strong>${esc(i.name)}</strong><small>${esc(m.name)}</small></div></header>${i.image?`<div class="flow-screen"><div class="flow-screen-media"><img class="flow-screen-image" src="${i.image}" alt="Captura de ${esc(i.name)}">${pinMarkup}</div></div>`:`<div class="flow-screen flow-screen-empty">Sin captura de interfaz${pinMarkup}</div>`}</article>`;
  }).join("")}</div></div></div></section>`:'<div class="empty-list">No hay interfaces documentadas para mostrar.</div>';
- host.innerHTML=flow;
+ host.innerHTML=flow||`<div class="viewer-empty-state"><h2>Tu documentación está lista para comenzar</h2><p>Entra a edición para crear módulos, interfaces y capturas.</p></div>`;
  host.querySelectorAll(".viewer-pin-marker").forEach(b=>{
   b.onclick=e=>{e.stopPropagation();openViewerPin(b.dataset.module,b.dataset.interface,b.dataset.pin)};
   const label=b.querySelector(".pin-label-trigger"),sourceCard=b.querySelector(".pin-hover-card");
