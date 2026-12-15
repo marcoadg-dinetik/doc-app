@@ -92,3 +92,8 @@ El flujo de interfaces se representa como un diagrama responsive en recorrido se
 - En escritorio, se distribuyen en tres columnas con recorrido en serpiente: izquierda a derecha, baja por el extremo y continúa de derecha a izquierda.
 - La secuencia principal sigue el orden de las interfaces dentro del módulo. Las relaciones explícitas adicionales se muestran con conectores discontinuos.
 - El lienzo conserva dimensiones estándar y se puede desplazar horizontalmente si el formato de escritorio se consulta desde una pantalla angosta.
+
+
+### Orden del flujo de navegación en el visor
+
+El visor ordena las interfaces a partir de las relaciones explícitas `nextInterfaceIds`, sin agruparlas por módulo. Recorre primero los flujos que tienen un punto de inicio, después los componentes conectados que no tienen raíz (por ejemplo, ciclos) y finalmente las interfaces huérfanas, que no tienen relaciones entrantes ni salientes. En ramificaciones se utiliza el orden personalizado de las interfaces como criterio secundario. Las relaciones entre módulos se resuelven por ID y se conservan al cambiar el orden visual.

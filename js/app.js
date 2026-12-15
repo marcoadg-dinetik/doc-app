@@ -167,12 +167,50 @@ function exportJSON(){const blob=new Blob([JSON.stringify(data,null,2)],{type:"a
 function importJSON(e){const file=e.target.files?.[0];if(!file)return;const reader=new FileReader();reader.onload=()=>{try{const incoming=normalize(JSON.parse(reader.result));if(!confirm("La importación reemplazará el proyecto actual en este navegador. ¿Continuar?"))return;data=incoming;selectedModuleId=data.modules[0]?.id||null;selectedInterfaceId=data.modules[0]?.interfaces[0]?.id||null;selectedPinId=null;save();$("viewerSearch").value="";if(viewer){showViewer()}else{renderAll()}toast("Proyecto importado correctamente")}catch(err){alert("No se pudo importar el archivo. Verifica que sea un JSON exportado desde Visual API Docs.");}finally{e.target.value=""}};reader.readAsText(file)}
 function showEditor(){viewer=false;document.body.classList.remove("viewer-mode");$("viewerView").hidden=true;$("catalogView").hidden=true;$("editorView").hidden=false;renderAll()}
 function showViewer(){viewer=true;document.body.classList.add("viewer-mode");$("editorView").hidden=true;$("catalogView").hidden=true;$("viewerView").hidden=false;$("viewerProjectName").textContent=data.project.name;$("viewerModuleFilter").innerHTML='<option value="">Todos los módulos</option>'+data.modules.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join("");renderViewer()}
+
+// Ordena el visor siguiendo las relaciones explícitas entre interfaces, no el orden de los módulos.
+// Primero recorre los flujos que tienen inicio; después componentes conectados sin raíz (p. ej. ciclos);
+// al final coloca las interfaces realmente huérfanas, sin entradas ni salidas.
+function getViewerNavigationOrder(visibleModules){
+ const records=visibleModules.flatMap(m=>(m.interfaces||[]).map((iface,index)=>({module:m,interface:iface,index})));
+ const byId=new Map(records.map(record=>[record.interface.id,record]));
+ const stable=(a,b)=>{
+  const ao=Number(a.interface.displayOrder??a.index),bo=Number(b.interface.displayOrder??b.index);
+  return ao-bo || a.interface.name.localeCompare(b.interface.name,undefined,{sensitivity:"base"});
+ };
+ const outgoing=new Map(),incoming=new Map(records.map(r=>[r.interface.id,0]));
+ records.forEach(({interface:i})=>{
+  const targets=[...new Set(i.nextInterfaceIds||[])].filter(id=>byId.has(id)&&id!==i.id);
+  outgoing.set(i.id,targets);
+  targets.forEach(id=>incoming.set(id,(incoming.get(id)||0)+1));
+ });
+ const ordered=[],visited=new Set();
+ const walk=start=>{
+  const stack=[start];
+  while(stack.length){
+   const record=stack.pop(),id=record.interface.id;
+   if(visited.has(id))continue;
+   visited.add(id);ordered.push({module:record.module,interface:record.interface});
+   const next=(outgoing.get(id)||[]).map(target=>byId.get(target)).filter(Boolean).sort(stable);
+   // Pila LIFO: invertir para conservar el orden elegido de las ramas.
+   for(let n=next.length-1;n>=0;n--)if(!visited.has(next[n].interface.id))stack.push(next[n]);
+  }
+ };
+ const starts=records.filter(r=>(incoming.get(r.interface.id)||0)===0&&(outgoing.get(r.interface.id)||[]).length>0).sort(stable);
+ starts.forEach(start=>walk(start));
+ // Los ciclos y componentes enlazados que no tienen nodo inicial van después de los flujos normales.
+ records.filter(r=>!visited.has(r.interface.id)&&(incoming.get(r.interface.id)>0||(outgoing.get(r.interface.id)||[]).length>0)).sort(stable).forEach(walk);
+ // Las interfaces sin ninguna relación se muestran al final.
+ records.filter(r=>!visited.has(r.interface.id)).sort(stable).forEach(walk);
+ return ordered;
+}
+
 function renderViewer(){
  const q=$("viewerSearch").value.toLowerCase(),filter=$("viewerModuleFilter").value,host=$("viewerContent");
  let modules=data.modules.filter(m=>(!filter||m.id===filter)&&JSON.stringify(m).toLowerCase().includes(q));
  // Si el filtro deja fuera un destino/origen conectado, incluir también esa interfaz para no romper relaciones entre módulos.
  if(filter||q){const included=new Set(modules.flatMap(m=>m.interfaces.map(i=>i.id)));let changed=true;while(changed){changed=false;data.modules.forEach(m=>m.interfaces.forEach(i=>{const links=i.nextInterfaceIds||[];if(included.has(i.id)){links.forEach(id=>{if(!included.has(id)){included.add(id);changed=true}})}else if(links.some(id=>included.has(id))){included.add(i.id);changed=true}}))}const ownerIds=new Set(data.modules.filter(m=>m.interfaces.some(i=>included.has(i.id))).map(m=>m.id));modules=data.modules.filter(m=>ownerIds.has(m.id));}
- const interfaces=modules.flatMap(m=>(m.interfaces||[]).map((i,index)=>({module:m,interface:i,_index:index})).sort((a,b)=>(Number(a.interface.displayOrder??a._index)-Number(b.interface.displayOrder??b._index))).map(item=>({module:item.module,interface:item.interface})));
+ const interfaces=getViewerNavigationOrder(modules);
  const allEndpoints=modules.flatMap(m=>m.endpoints||[]),allDS=modules.flatMap(m=>m.dataServices||[]);
  const flow=interfaces.length?`<section class="flow-section viewer-global-flow"><div class="flow-heading">FLUJO DE NAVEGACIÓN <span>Las capturas y sus pines contienen toda la documentación.</span></div><div class="flow-canvas" data-layout="${flowLayoutMode}" data-flow-ids="${interfaces.map(x=>x.interface.id).join(',')}"><div class="flow-stage"><svg class="flow-connectors" aria-hidden="true"></svg><div class="flow-nodes">${interfaces.map(({module:m,interface:i},idx)=>{
   const pinMarkup=(i.pins||[]).map((pin,n)=>{const related=(pin.endpointIds||[]).map(id=>(m.endpoints||[]).find(e=>e.id===id)).filter(Boolean);const ds=related.flatMap(e=>(e.dataServiceIds||[]).map(id=>(m.dataServices||[]).find(x=>x.id===id)).filter(Boolean));
